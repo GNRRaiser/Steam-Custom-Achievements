@@ -162,4 +162,30 @@ with tempfile.TemporaryDirectory() as temporary:
     assert {index_of('For Albion!'), index_of('Adopt Or Die')} <= set(map(int, state['progress']))
     print('PASS IDs added later unlock too (75 For Albion!, 129 Adopt Or Die, Traitor\'s Keep 130 and 139); a file that is not a list of IDs is ignored and earned unlocks stay')
 
+# Straight to the detector: a save whose data fills whole 64 KiB chunks (no short last chunk)
+# is read; one cut at a chunk boundary is not; a chunk that inflates far past the size it
+# declares is refused instead of filling memory.
+import struct
+import zlib
+raw = LuaRuntime(encoding=None, unpack_returned_tuples=True)
+raw.execute(b'package.path = ... .. ";" .. package.path', str(ROOT / 'backend/?.lua').encode())
+check = raw.eval(b"""function(bytes)
+    local parsed, reason = require('detector_fable3').parse(bytes)
+    if not parsed then return false, reason end
+    return true, parsed.statCount
+end""")
+whole = herosave(MAXED, exact=True)
+ok, count = check(whole)
+assert ok and count == len(MAXED) + 1, (ok, count)
+chunks, at = [], 0
+while at + 8 <= len(whole) - 8:
+    size = struct.unpack('>I', whole[at:at + 4])[0]
+    chunks.append(at)
+    at += 8 + size
+assert check(whole[:chunks[-1]]) == (False, b'Unrecognized Fable III save layout')
+bomb = zlib.compressobj()
+data = bomb.compress(bytes(4 << 20)) + bomb.flush(zlib.Z_SYNC_FLUSH)
+assert check(struct.pack('>II', len(data), 100) + data + bytes(8)) == (False, b'Fable III save could not be decompressed')
+print('PASS whole-chunk saves are read; a save cut at a chunk boundary or a chunk that inflates past its size is refused')
+
 print('All Fable III detector tests passed.')

@@ -14,8 +14,26 @@ def fnv1(name):
     return value
 
 
-def herosave(stats, padding=150000):
-    """A hero save whose stats list starts with an unrelated stat, as real saves do."""
+def herosave(stats, padding=150000, exact=False):
+    """A hero save whose stats list starts with an unrelated stat, as real saves do.
+    exact: pad the data to a whole number of 64 KiB chunks (no short last chunk)."""
+    if exact:
+        short = len(_body(stats, 0))
+        padding = (-short) % 65536 + 2 * 65536
+        body = _body(stats, padding)
+        assert len(body) % 65536 == 0
+    else:
+        body = _body(stats, padding)
+        assert len(body) % 65536
+    compressor, out = zlib.compressobj(), bytearray()
+    for start in range(0, len(body), 65536):
+        piece = body[start:start + 65536]
+        data = compressor.compress(piece) + compressor.flush(zlib.Z_SYNC_FLUSH)
+        out += struct.pack('>II', len(data), len(piece)) + data
+    return bytes(out + b'\x00' * 8)
+
+
+def _body(stats, padding):
     items = [(0x58600701, 0)] + [(fnv1(name), value) for name, value in stats.items()]
     body = bytearray(b'\x00\x01\x00\x00\x00\x0cHeroSaveData\x00')
     body += random.Random(7).randbytes(padding // 2).hex().encode()[:padding]        # filler so the stream spans chunks
@@ -27,13 +45,7 @@ def herosave(stats, padding=150000):
         body += b'\x01\x01\x00\x01r\x00\x01s\x02\x02' + struct.pack('>I', hash_)
         body += b'\x01\x00\x01t\x02\x03' + struct.pack('>i', value)
     body += b'\x01\x01\x00\x00'
-    compressor, out = zlib.compressobj(), bytearray()
-    for start in range(0, len(body), 65536):
-        piece = body[start:start + 65536]
-        data = compressor.compress(piece) + compressor.flush(zlib.Z_SYNC_FLUSH)
-        out += struct.pack('>II', len(data), len(piece)) + data
-    assert len(body) % 65536
-    return bytes(out + b'\x00' * 8)
+    return bytes(body)
 
 
 MAXED = {'STAT_NUM_COLLECTED_GNOMES': 50, 'STAT_NUM_COLLECTED_FLOWERS': 30, 'STAT_NUM_COLLECTED_KEYS': 54,

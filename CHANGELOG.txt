@@ -1,4 +1,4 @@
-STEAM CUSTOM ACHIEVEMENTS v0.35.7 - MULTI-GAME
+STEAM CUSTOM ACHIEVEMENTS v0.35.8 - MULTI-GAME
 
 Adds the Xbox 360 achievement list to the Steam Library page of games whose
 Steam version has no achievements. Each supported game gets the same ACHIEVEMENTS
@@ -20,6 +20,37 @@ GAMES IN THIS BUILD
 
 Automatic entries unlock by themselves a few seconds after the game writes its
 progress. Everything else has a "Mark as unlocked" button in the popup.
+
+NEW IN v0.35.8
+A second, deeper check of the whole plugin: every game's save reader was fed
+tens of thousands of damaged saves, and the code was reviewed line by line.
+Fixed:
+- The first achievement you unlock in a game now pops up. Before, a game
+  with nothing unlocked or marked yet stayed silent for its first unlock.
+- Achievement pictures go to the right achievement when the file is named
+  after it: "40 Knives!.png" in World at War is that achievement, not
+  number 40, and "Welcome to the Animus 2.0.png" (Assassin's Creed II) and
+  "Undertaker 2.0.png" (Brotherhood) are now matched at all.
+- Restoring an older backup keeps what your save already earns, instead of
+  locking it and then popping it up again as new a moment later.
+- Fallout 3: switching between characters no longer counts as levelling up
+  for the karma achievements. The plugin remembers the level of each of
+  your last 20 characters. The Fallout 3 settings text also says how to
+  get another karma achievement at a level you already reached.
+- Brotherhood: a damaged save can no longer make the plugin unpack an
+  unlimited amount of data; it is simply not read.
+- Fable III: a hero save whose size is an exact multiple of 64 KB is now
+  read (it was refused before), and a damaged one is unpacked only up to
+  the size it says it holds.
+- A save that cannot be opened for a moment (the game is still writing it)
+  or a detector problem in one summary line no longer stops tracking for
+  that game.
+- The share download always shows popups and never keeps "capture while I
+  play" running, even if a test build left those settings behind.
+- Capture and record mode: a damaged save is still copied and logged, and
+  capture no longer searches for a missing save folder on every check.
+- Neither download ZIP can ever include saves: not copies in recordings,
+  not research saves, not game files. A new test checks this.
 
 NEW IN v0.35.7
 A check of the whole plugin for mistakes. Fixed:
@@ -71,8 +102,7 @@ NEW IN v0.35.4
   Plugins (no more "(Local)").
 - The files in the repository are now the same as the download: the
   popup test, capture and record panels only appear in a full test build
-  (source/package.py without --share). This is the copy Millennium's plugin
-  store installs.
+  (source/package.py without --share).
 - plugin.json includes the third_party folder so the AC2AP license ships
   with every copy.
 

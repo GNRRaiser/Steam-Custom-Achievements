@@ -149,11 +149,12 @@ function M.raw(data, start, maxOut)
 end
 
 -- zlib wrapper: 2-byte header, then raw deflate. The Adler-32 trailer is not required.
-function M.zlib(data)
+-- maxOut (optional) caps the output, as in M.raw.
+function M.zlib(data, maxOut)
     if #data < 2 then return nil, 'too short' end
     local cmf, flg = byte(data, 1), byte(data, 2)
     if cmf % 16 ~= 8 or (cmf * 256 + flg) % 31 ~= 0 then return nil, 'not a zlib stream' end
-    return M.raw(data, 3)
+    return M.raw(data, 3, maxOut)
 end
 
 return M

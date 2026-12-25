@@ -41,15 +41,29 @@ To update, repeat these steps with the newer ZIP. Unlocks are kept.
 CHECK_INSTALL.cmd checks an installation without changing anything.
 '''.replace('\n', '\r\n')
 RECORDING_SLUGS = sorted(p.name for p in (ROOT / 'source/games').iterdir() if p.is_dir())
+# Saves and game files never go in a ZIP, whichever kind: what "capture while I play" copied into
+# recordings/, saves people sent for research, and your private words file.
+SAVE_SUFFIXES = ('.sav', '.save', '.prf', '.bin', '.pro', '.fos', '.esm', '.esp', '.bsa',
+                 '.masseffectsave', '.masseffectprofile', '.pcsav', '.thrillvillesavegame')
+SAVE_NAMES = {'options', 'filetablebully', 'achievements.txt', 'private_terms.txt', '.write-test'}
+SKIP_DIRS = {'.git', '__pycache__', 'node_modules', 'saves', 'dist', 'custom-achievement-backups', '.ruff_cache', '.pytest_cache', '.mypy_cache', '.vscode', '.idea'}
+def is_save(name):
+    base = name.rsplit('/', 1)[-1].lower()
+    return base.endswith(SAVE_SUFFIXES) or base in SAVE_NAMES or (base.startswith('bullyfile') and base[9:].isdigit())
+def private(relative):
+    if SKIP_DIRS.intersection(relative.parts) or is_save(relative.as_posix()):
+        return True
+    # recordings/ ships only its README files.
+    return relative.parts[0] == 'recordings' and not (relative.name == 'README.txt' and len(relative.parts) <= 3)
 def shared(relative):
     if len(relative.parts) == 1:
         return relative.name in SHARE_TOP
     return relative.parts[0] in SHARE_DIRS
 with ZipFile(output, 'w', ZIP_DEFLATED) as archive:
     for path in sorted(ROOT.rglob('*')):
-        if not path.is_file() or '__pycache__' in path.parts or '.git' in path.parts:
-            continue
         relative = path.relative_to(ROOT)
+        if not path.is_file() or private(relative):
+            continue
         if relative.name == 'INSTALL_REPORT.txt' or relative.suffix.lower() in {'.png', '.zip'}:
             continue
         if args.share and not shared(relative):
@@ -65,17 +79,19 @@ with ZipFile(output) as archive:
     assert all(name.startswith(FOLDER + '/') for name in names)
     assert FOLDER + '/plugin.json' in names
     assert FOLDER + '/.millennium/Dist/index.js' in names
+    saves = [n for n in names if is_save(n) or (n.startswith(FOLDER + '/recordings/') and not n.endswith(('/', '/README.txt')))]
+    assert not saves, f'save files in the ZIP: {saves}'
     if args.share:
         notes = [n for n in names if n.lower().endswith(('.md', 'readme.txt', 'test_results.txt')) or '/tests/' in n or '/source/' in n]
         assert not notes, notes
-        # Optional, not in git: one private word per line (your name, Windows user, Steam ID...).
-        private = ROOT / 'source' / 'private_terms.txt'
-        terms = [t.strip().lower().encode() for t in private.read_text(encoding='utf-8').splitlines() if t.strip()] if private.exists() else []
-        for name in names:
-            if not name.endswith('/'):
-                data = archive.read(name).lower()
-                for term in terms:
-                    assert term not in data, name
+    # Optional, not in git: one private word per line (your name, Windows user, Steam ID...).
+    terms_file = ROOT / 'source' / 'private_terms.txt'
+    terms = [t.strip().lower().encode() for t in terms_file.read_text(encoding='utf-8').splitlines() if t.strip()] if terms_file.exists() else []
+    for name in names:
+        if terms and not name.endswith('/'):
+            data = archive.read(name).lower()
+            for term in terms:
+                assert term not in data, name
     for relative in [r for r in ('backend/main.lua', 'backend/games.lua', 'backend/detector_ac2.lua', 'backend/detector_cod.lua', 'backend/detector_fable3.lua', 'backend/inflate.lua', 'backend/recorder.lua', 'backend/capture.lua', 'backend/decoder_acb.lua', 'backend/decoder_thrillville.lua', 'backend/detector_acb.lua', 'backend/detector_ac1.lua', 'backend/detector_me1.lua', 'backend/detector_me2.lua', 'backend/detector_thrillville.lua', 'backend/detector_fallout3.lua', 'backend/detector_bully.lua', 'backend/lzo1x.lua', 'backend/auto_rules.lua', 'backend/collectible_rules.lua', 'backend/tracker_rules.lua', 'backend/checklist_rules.lua', 'third_party/AC2AP-LICENSE.txt', 'recordings/README.txt', 'recordings/ac2/README.txt', 'recordings/cod4/README.txt', 'recordings/codwaw/README.txt', 'recordings/fable3/README.txt', 'recordings/thrillville-otr/README.txt', 'recordings/ac1/README.txt', 'recordings/acb/README.txt', 'recordings/me1/README.txt', 'recordings/me2/README.txt', 'recordings/fallout3/README.txt', 'recordings/bully/README.txt') if not (args.share and r.startswith('recordings/'))]:
         assert FOLDER + '/' + relative in names
     assert not any(name.startswith(FOLDER + '/' + FOLDER + '/') for name in names)
@@ -87,6 +103,6 @@ with ZipFile(output) as archive:
 if args.share:
     with ZipFile(output) as archive:
         assert b'const SHARE_BUILD = true;' in archive.read(FOLDER + '/.millennium/Dist/index.js')
-# Leave the committed files as the default build (the share build, which is what Millennium's plugin store ships).
+# Leave the committed files as the default build (the share build, the same as the release download).
 subprocess.run([sys.executable, str(ROOT / 'source/build.py')], check=True, env={k: v for k, v in os.environ.items() if k != 'SCA_SHARE_BUILD'}, stdout=subprocess.DEVNULL)
 print(output)

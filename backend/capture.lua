@@ -67,8 +67,11 @@ function C.tick(cap, ctx, now, out, prefix, join, decoders, extra)
     if not cap.meta then
         -- First look this session: remember the current state as the starting point.
         cap.meta = files
+        -- Only what fits in the memory budget is read; the rest is copied when it changes.
         for rel, info in pairs(files) do
-            if info.size <= C.MAX_FILE then remember(cap, rel, ctx.read_small(info.path, C.MAX_FILE)) end
+            if info.size <= C.MAX_FILE and cap.held + info.size <= C.MEMORY then
+                remember(cap, rel, ctx.read_small(info.path, C.MAX_FILE))
+            end
         end
         return
     end
@@ -111,8 +114,9 @@ function C.tick(cap, ctx, now, out, prefix, join, decoders, extra)
             if file then file:write(bytes); file:close(); cap.written = cap.written + #bytes; copied = copied + 1 end
             local line = '  ' .. rel .. (before and '' or ' (new)')
             if before then
-                local diff = recorder.compare({ files = { [rel] = before } }, { files = { [rel] = bytes } }, {}, decoders)
-                local entry = diff[1]
+                -- The copy is already made; a comparison that fails only leaves the line short.
+                local ok, diff = pcall(recorder.compare, { files = { [rel] = before } }, { files = { [rel] = bytes } }, {}, decoders)
+                local entry = ok and diff[1] or nil
                 local findings = entry and entry.findings or {}
                 local parts = {}
                 for i = 1, math.min(#findings, 8) do

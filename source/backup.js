@@ -33,6 +33,11 @@
           const data = JSON.parse(input.value);
           const clean = cleanProgress(game, data?.progress);
           if (data?.version !== 1 || data?.appId !== game.appId || clean === null) throw new Error("Invalid backup");
+          // What the save already earns stays unlocked (with the date it has now), or the next
+          // check would add it back with an "Achievement Unlocked!" popup as if it were new.
+          for (const [key, earned] of Object.entries(game.auto?.progress || {})) {
+            if (game.achievements[Number(key)]?.automatic && !clean[key] && typeof earned === "string" && earned.length < 100) clean[key] = game.progress[key] || earned;
+          }
           game.progress = clean;
           writeProgress(game);
           drawer.remove();

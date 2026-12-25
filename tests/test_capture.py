@@ -45,7 +45,7 @@ with tempfile.TemporaryDirectory() as temporary:
     thrill.mkdir(parents=True)
     park = bytearray(random.Random(3).randbytes(512))
     (thrill / 'park1.sav').write_bytes(park)
-    settings = {}
+    settings, writes = {}, []
     env = {'USERPROFILE': str(base / 'User'), 'TEMP': str(base)}
 
     def start_backend():
@@ -70,6 +70,7 @@ with tempfile.TemporaryDirectory() as temporary:
 
         def set_config(key, value):
             settings[key] = from_lua(value)
+            writes.append(key)
             return True
 
         modules = {
@@ -246,6 +247,10 @@ with tempfile.TemporaryDirectory() as temporary:
     state = tick(6080)
     assert state['capture']['enabled'] is False and '1 GB' in state['capture']['problem'], state['capture']
     assert settings['capture_6080_v1'] == {'enabled': False}
+    # Remembered once, not rewritten to Steam's config on every poll after that.
+    before = writes.count('capture_6080_v1')
+    for _ in range(5): state = tick(6080)
+    assert writes.count('capture_6080_v1') == before and state['capture']['enabled'] is False, writes[-5:]
     state = call('SetCapture', 105400, enabled=False)
     assert 'capture' not in state and settings['capture_105400_v1'] == {'enabled': False}
     print('PASS the size limit stops capture and remembers it; turning capture off clears it')
@@ -275,5 +280,64 @@ with tempfile.TemporaryDirectory() as temporary:
     assert 'mission P1_P_Tank 03 00 00 00 00 -> 04 03 00 00 03' in log, log
     assert 'mission P1_G_Bandito 03 00 00 00 00 -> 03 02 00 00 02' in log and 'P1MOLLY' not in log, log
     print('PASS Thrillville capture finds AppData\\Local\\LucasArts\\Thrillville 07\\Save and logs park missions by name')
+
+    # A save the game's reader cannot read (a cut-off Brotherhood save here) is still copied, the
+    # change is logged byte by byte, and automatic tracking keeps answering.
+    lua = start_backend()
+    (acb / 'ACBROTHERHOODSAVEGAME0.SAV').write_bytes(acb_fixture.steam_save({sq1: True, sq2: True, outro: True}))
+    state = call('SetCapture', 48190, enabled=True)
+    tick(48190)
+    lua.execute("require('decoder_acb').decode = function() error('damaged block') end")
+    whole = acb_fixture.steam_save({sq1: True, sq2: True, outro: False})
+    (acb / 'ACBROTHERHOODSAVEGAME0.SAV').write_bytes(whole[:len(whole) // 2])
+    tick(48190)
+    state = tick(48190)
+    assert state['schemaVersion'] == 1 and state['capture']['enabled'] and state['capture']['events'] >= 1, state
+    assert 'problem' not in state['capture'], state['capture']
+    log = (recordings / 'acb/capture log.txt').read_text()
+    assert log.rstrip().splitlines()[-1].startswith('  ACBROTHERHOODSAVEGAME0.SAV: '), log[-300:]
+    copies = captured(recordings / 'acb')
+    for _ in range(4): tick(48190)
+    assert captured(recordings / 'acb') == copies, 'a save that failed to compare was copied again'
+    call('SetCapture', 48190, enabled=False)
+    print('PASS a save the reader cannot decode is copied once and logged byte by byte; tracking keeps answering')
+
+    # Waiting for a save folder that is not there yet looks for it every few seconds, not on every
+    # poll (Call of Duty 4 has no profile in this test).
+    lua = start_backend()
+    lua.execute('''LOCATES = 0
+        local d = require('detector_cod'); local real = d.locate
+        d.locate = function(...) LOCATES = LOCATES + 1; return real(...) end''')
+    state = call('SetCapture', 7940, enabled=True)
+    assert state['capture']['problem'] == 'Waiting for the save folder', state['capture']
+    start = lua.globals().LOCATES
+    for _ in range(30):
+        lua.globals().clock += 1
+        call('GetTrackerState', 7940)
+    assert lua.globals().LOCATES - start <= 4, lua.globals().LOCATES - start
+    call('SetCapture', 7940, enabled=False)
+    print('PASS while waiting for a save folder, capture looks for it every few seconds, not every poll')
+
+    # A cut-off or damaged Brotherhood save is refused without an error, and a block that
+    # claims more data than it holds cannot make the reader build a huge table.
+    # (Answers: did the call finish without an error, and was data returned.)
+    decode = lua.eval("function(s) local ok, out = pcall(require('decoder_acb').decode, s); return ok, out ~= nil end")
+    good = acb_fixture.steam_save({sq1: True})
+    assert decode(good) == (True, True)
+    for cut in (30, 40, 48, len(good) // 2, len(good) - 1):
+        assert decode(good[:cut]) == (True, False), cut
+    big = bytearray(good)
+    at = big.find(acb_fixture.MAGIC)
+    struct.pack_into('<I', big, at + 11, 0x7FFFFFFF)
+    assert decode(bytes(big)) == (True, False)
+    # A 4-byte chunk whose one back reference claims about 100 million bytes (a long zero run).
+    stream = bytes([0b110, 0x41, 0x01, 0x00]) + bytes(400000) + b'\xc8'
+    hostile = (struct.pack('<II', 0x16, 0x00FEDBAC) + bytes(8) + acb_fixture.MAGIC + struct.pack('<HBI', 1, 2, 0x8000)
+               + struct.pack('<BIII', 1, len(stream), 4, 0) + stream)
+    import time
+    began = time.monotonic()
+    assert decode(hostile) == (True, False)
+    assert time.monotonic() - began < 5
+    print('PASS damaged Brotherhood saves are refused without an error or a huge allocation')
 
 print('All capture tests passed.')

@@ -147,6 +147,11 @@ async function harness(origin) {
   await (await chooser).setFiles([{name:'5.png',mimeType:'image/png',buffer:png},{name:'Vengeance.png',mimeType:'image/png',buffer:png},{name:'notes.png',mimeType:'image/png',buffer:png}]);
   await host.waitForFunction(()=>{const v=JSON.parse(localStorage.getItem('sca:icons:33230:v1')||'{}');return v['4']&&v['5']&&Object.keys(v).length===2;});
   await main.locator('.sca-feedback').filter({hasText:'1 skipped'}).waitFor();
+  // A picture named exactly after an achievement whose name ends in ".0" keeps that ".0".
+  chooser=main.waitForEvent('filechooser');
+  await main.getByRole('button',{name:'Choose pictures…',exact:true}).click();
+  await (await chooser).setFiles([{name:'Welcome to the Animus 2.0.png',mimeType:'image/png',buffer:png}]);
+  await host.waitForFunction(()=>{const v=JSON.parse(localStorage.getItem('sca:icons:33230:v1')||'{}');return v['2']&&Object.keys(v).length===3;});
   await main.getByRole('tab',{name:'MY ACHIEVEMENTS'}).click();
   assert.match(await main.locator('.sca-ach[data-index="4"] img').getAttribute('src'),/^data:image\/(webp|png);base64,/);
   assert.match(await main.locator('.sca-ach[data-index="0"] img').getAttribute('src'),/^data:image\/webp;base64,/);
@@ -307,6 +312,22 @@ async function harness(origin) {
     await main.keyboard.press('Escape');
   }
   console.log('PASS card and popup fit at 1200px, 480px and 320px widths');
+
+  // World at War: a picture named after an achievement that starts with a number ("40 Knives!")
+  // goes to that achievement; a picture named only by a number goes to that list position.
+  await host.evaluate(()=>{MainWindowBrowserManager.m_lastLocation={pathname:'/routes/library/app/10090'};__SCA_RUNTIME__.refresh();});
+  await main.locator('#'+id+'[aria-label^="Call of Duty: World at War"]').waitFor();
+  await main.locator('.sca-view').click();
+  await main.getByRole('tab',{name:'SETTINGS'}).click();
+  chooser=main.waitForEvent('filechooser');
+  await main.getByRole('button',{name:'Choose pictures…',exact:true}).click();
+  await (await chooser).setFiles([{name:'40 Knives!.png',mimeType:'image/png',buffer:png},{name:'40.png',mimeType:'image/png',buffer:png}]);
+  await host.waitForFunction(()=>Object.keys(JSON.parse(localStorage.getItem('sca:icons:10090:v1')||'{}')).length===2);
+  assert.deepEqual(Object.keys(await host.evaluate(()=>JSON.parse(localStorage.getItem('sca:icons:10090:v1')))).sort(),['39','56']);
+  await main.keyboard.press('Escape');
+  await host.evaluate(()=>{MainWindowBrowserManager.m_lastLocation={pathname:'/routes/library/app/33230'};__SCA_RUNTIME__.refresh();});
+  await main.locator('#'+id+'[aria-label^="Assassin\'s Creed II"]').waitFor();
+  console.log('PASS pictures named after an achievement win over list numbers, and keep a ".0" in the name');
 
   await host.evaluate(()=>g_PopupManager.remove(window.mainPopup));
   await main.close();

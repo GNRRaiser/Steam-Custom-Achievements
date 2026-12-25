@@ -31,8 +31,8 @@ local function record(bytes, pos)
         if b == 0xFC then break end
         if b >= 128 then
             -- A 4-byte word, unless the next record starts inside it.
-            local inside = bytes:find('\252', i + 1, true)
-            if inside and inside < i + 4 then break end
+            local x, y, z = byte(bytes, i + 1, i + 3)
+            if x == 0xFC or y == 0xFC or z == 0xFC then break end
             i = i + 4
         else
             status[#status + 1] = string.format('%02X', b)

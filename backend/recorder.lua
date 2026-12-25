@@ -201,7 +201,9 @@ function R.compare(before, after, targets, decoders)
                 local findings
                 for _, decoder in ipairs(decoders or {}) do
                     if decoder.accepts(name) then
-                        findings = decoded_changes(decoder, a, b, targets)
+                        -- A file the decoder cannot read (cut off, damaged) is compared byte by byte.
+                        local ok, result = pcall(decoded_changes, decoder, a, b, targets)
+                        findings = ok and result or nil
                         if findings then entry.kind = decoder.label; break end
                     end
                 end
@@ -282,9 +284,11 @@ function R.narrow(state, files, noProgress)
         end
     end
     local list = {}
+    -- A value that was not there (nil) is listed as "(none)", so the steps keep their places.
+    local function listed(v) if v == nil then return '(none)' end return v end
     for _, c in pairs(state.candidates or {}) do
-        local values = { c.steps[1][1] }
-        for _, step in ipairs(c.steps) do values[#values + 1] = step[2] end
+        local values = { listed(c.steps[1][1]) }
+        for _, step in ipairs(c.steps) do values[#values + 1] = listed(step[2]) end
         list[#list + 1] = { file = c.file, where = c.where, values = values, verdict = c.verdict }
     end
     table.sort(list, function(a, b)
