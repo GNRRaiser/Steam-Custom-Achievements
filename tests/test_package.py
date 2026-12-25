@@ -29,6 +29,9 @@ SAVES = [
     '.ruff_cache/0.16.9/123',
 ]
 
+# Built from parts, so this file (which the full ZIP packs) does not itself hold the private word.
+TERM = 'Private' + 'Tester' + 'Name'
+
 with tempfile.TemporaryDirectory() as temp:
     copy = Path(temp) / 'src'
     for name in filter(None, tracked):
@@ -39,7 +42,7 @@ with tempfile.TemporaryDirectory() as temp:
         target = copy / name
         target.parent.mkdir(parents=True, exist_ok=True)
         target.write_bytes(b'private save bytes')
-    (copy / 'source/private_terms.txt').write_text('PrivateTesterName\n', encoding='utf-8')
+    (copy / 'source/private_terms.txt').write_text(TERM + '\n', encoding='utf-8')
 
     for share in (False, True):
         output = Path(temp) / ('share.zip' if share else 'full.zip')
@@ -56,7 +59,7 @@ with tempfile.TemporaryDirectory() as temp:
 
     # A private word inside a file that would be packed stops the build, in both kinds.
     readme = copy / 'backend/main.lua'
-    readme.write_text(readme.read_text(encoding='utf-8') + '\n-- privatetestername\n', encoding='utf-8')
+    readme.write_text(readme.read_text(encoding='utf-8') + '\n-- ' + TERM.lower() + '\n', encoding='utf-8')
     for share in (False, True):
         result = subprocess.run([sys.executable, str(copy / 'source/package.py'), str(Path(temp) / 'bad.zip')] + (['--share'] if share else []),
                                 capture_output=True, text=True)
