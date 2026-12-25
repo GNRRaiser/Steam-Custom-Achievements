@@ -22,7 +22,7 @@ Some games only record progress at checkpoints, at the end of a mission or memor
 
 - Check the game's page on this wiki: some achievements aren't recorded in any save and are **marked by hand**.
 - Wait for the game's next save or checkpoint, then give it a few seconds.
-- Fallout 3's level-and-karma achievements unlock on your next level-up, as in the game.
+- Fallout 3's level-and-karma achievements unlock on your next level-up, as in the game (see [Fallout 3](Fallout-3) for getting one at a level you already reached).
 - Fable III needs XLiveEmu for its full record (see [Fable III](Fable-III)).
 
 If it still doesn't unlock, use **Mark as unlocked**, and please [open an issue](https://github.com/GNRRaiser/Steam-Custom-Achievements/issues) with the game, the achievement and the text from **Settings > Copy status**.

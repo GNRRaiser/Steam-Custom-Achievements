@@ -18,14 +18,30 @@ dist/
 
 # Saves people send for research: never commit these
 *.sav
+*.save
 *.prf
 *.bin
 *.pro
+*.fos
+*.pcsav
+*.MassEffectSave
+*.MassEffectProfile
+*.thrillvillesavegame
+BullyFile[1-6]
+FileTableBully
 saves/
+
+# Game files (Fallout 3 masters and archives)
+*.esm
+*.esp
+*.bsa
 
 # Tooling
 __pycache__/
 *.pyc
+.ruff_cache/
+.pytest_cache/
+.mypy_cache/
 node_modules/
 .DS_Store
 Thumbs.db

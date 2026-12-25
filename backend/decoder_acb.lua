@@ -11,10 +11,16 @@ local byte, char, concat = string.byte, string.char, table.concat
 local MAGIC = '\51\170\251\87\153\250\4\16'
 local MISSION = string.char(17,0,0,0,160,203,218,95,160,203,218,95)
 
+-- nil when the four bytes are not all there (a cut-off file).
 local function u32(s, i)
     local a, b, c, d = byte(s, i, i + 3)
+    if not d then return nil end
     return a + b * 256 + c * 65536 + d * 16777216
 end
+
+-- A damaged or hostile file must not make the reader build a huge table: real blocks are far
+-- smaller than these (the test saves use 32 KiB chunks).
+local MAX_CHUNK, MAX_TOTAL = 16777216, 134217728
 
 -- LZO2A (from the LZO library): a bit flag per item, literal bytes and back references.
 local function lzo2a(src, at, limit, outlen)
@@ -62,6 +68,7 @@ local function lzo2a(src, at, limit, outlen)
                 end
             end
             if m < 1 then error('bad back reference') end
+            if n + t > outlen then error('overrun') end
             for _ = 1, t do n = n + 1; out[n] = out[m]; m = m + 1 end
         end
     end
@@ -116,16 +123,19 @@ function D.decode(data)
         plain = decrypt(data)
     end
     if not plain then return nil, 'Not a Brotherhood save' end
-    local parts, at = {}, 1
+    local parts, at, total = {}, 1, 0
     while true do
         local i = plain:find(MAGIC, at, true)
         if not i then break end
         local maxchunk = u32(plain, i + 11)
+        if not maxchunk or maxchunk > MAX_CHUNK then return nil, 'Unknown block layout' end
         local j = i + 15
         repeat
             if byte(plain, j) ~= 1 then return nil, 'Unknown block layout' end
             local comp, size = u32(plain, j + 1), u32(plain, j + 5)
-            if size > maxchunk or j + 13 + comp - 1 > #plain then return nil, 'Unknown block layout' end
+            if not size or size > maxchunk or j + 13 + comp - 1 > #plain then return nil, 'Unknown block layout' end
+            total = total + size
+            if total > MAX_TOTAL then return nil, 'Unknown block layout' end
             local ok, chunk = pcall(lzo2a, plain, j + 13, math.min(#plain, j + 13 + comp + 15), size)
             if not ok then return nil, 'Damaged block' end
             parts[#parts + 1] = chunk

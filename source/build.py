@@ -6,7 +6,7 @@ import os
 import re
 from pathlib import Path
 
-VERSION = '0.35.7'
+VERSION = '0.35.8'
 BASE = Path(__file__).resolve().parent
 ROOT = BASE.parent
 PLUGIN = ROOT
@@ -14,6 +14,22 @@ GAMES_DIR = BASE / 'games'
 ORDER = ['ac1', 'ac2', 'acb', 'bully', 'cod4', 'codwaw', 'fable3', 'fallout3', 'me1', 'me2', 'thrillville-otr']
 DETECTORS = {'ac1', 'ac2', 'cod', 'fable3', 'me1', 'me2', 'acb', 'thrillville', 'fallout3', 'bully', None}
 DECODERS = {'acb', 'thrillville'}
+
+
+def lua_string(text):
+    """A Lua string literal. JSON's \\uXXXX escapes are not Lua, so UTF-8 is written as is and
+    only quotes, backslashes and control characters are escaped."""
+    out = []
+    for ch in text:
+        if ch in '"\\':
+            out.append('\\' + ch)
+        elif ch == '\n':
+            out.append('\\n')
+        elif ord(ch) < 32 or ord(ch) == 127:
+            out.append('\\%03d' % ord(ch))
+        else:
+            out.append(ch)
+    return '"' + ''.join(out) + '"'
 
 
 def lua(value, indent=''):
@@ -25,14 +41,14 @@ def lua(value, indent=''):
     if isinstance(value, (int, float)):
         return repr(value)
     if isinstance(value, str):
-        return json.dumps(value, ensure_ascii=False)
+        return lua_string(value)
     if isinstance(value, list):
         return '{ ' + ', '.join(lua(v, indent) for v in value) + ' }'
     inner = indent + '  '
     def key_text(key):
         if isinstance(key, int):
             return f'[{key}]'
-        return key if key.isidentifier() else f'[{json.dumps(key)}]'
+        return key if key.isidentifier() and key.isascii() else f'[{lua_string(key)}]'
     items = [f'{inner}{key_text(key)} = {lua(item, inner)},' for key, item in value.items() if item is not None]
     return '{\n' + '\n'.join(items) + f'\n{indent}}}'
 
@@ -108,25 +124,25 @@ def load_ac2(game, folder):
     lines = ['-- Generated from source/games/ac2/collectible_rules.json. IDs from AC2AP (MIT); see third_party/AC2AP-LICENSE.txt.', 'return {']
     for rule in collect:
         ids = ', '.join('0x' + value for value in rule['ids'])
-        lines.append('  { index = %d, need = %d, label = %s, ids = { %s } },' % (rule['index'], rule['need'], json.dumps(rule['label']), ids))
+        lines.append('  { index = %d, need = %d, label = %s, ids = { %s } },' % (rule['index'], rule['need'], lua_string(rule['label']), ids))
     lines.append('}')
     (PLUGIN / 'backend/collectible_rules.lua').write_text('\n'.join(lines) + '\n', encoding='utf-8')
     lines = ['-- Generated from source/games/ac2/tracker_rules.json: the game\'s own task counters.', 'return {']
     for rule in tasks:
-        lines.append('  { index = %d, objectId = 0x%s, need = %d, label = %s%s },' % (rule['index'], rule['objectId'], rule['need'], json.dumps(rule['label']), ', countOnly = true' if rule.get('countOnly') else ''))
+        lines.append('  { index = %d, objectId = 0x%s, need = %d, label = %s%s },' % (rule['index'], rule['objectId'], rule['need'], lua_string(rule['label']), ', countOnly = true' if rule.get('countOnly') else ''))
     lines.append('}')
     (PLUGIN / 'backend/tracker_rules.lua').write_text('\n'.join(lines) + '\n', encoding='utf-8')
     lines = ['-- Generated from source/games/ac2/checklist_rules.json: the game\'s accomplishment checklists and villa levels.', 'return {']
     for rule in checklists:
         if rule['kind'] == 'tasks':
             ids = ', '.join('0x' + value for value in rule['tasks'])
-            lines.append('  { index = %d, label = %s, tasks = { %s } },' % (rule['index'], json.dumps(rule['label']), ids))
+            lines.append('  { index = %d, label = %s, tasks = { %s } },' % (rule['index'], lua_string(rule['label']), ids))
         elif rule['kind'] == 'villaValue':
             assert rule['need'] * 5 == rule['max'] * 4
-            lines.append('  { index = %d, label = %s, need = %d, villaValue = true },' % (rule['index'], json.dumps(rule['label']), rule['need']))
+            lines.append('  { index = %d, label = %s, need = %d, villaValue = true },' % (rule['index'], lua_string(rule['label']), rule['need']))
         else:
             base = ', '.join(str(level) for level in rule['base'])
-            lines.append('  { index = %d, label = %s, need = %d, villaBase = { %s } },' % (rule['index'], json.dumps(rule['label']), rule['need'], base))
+            lines.append('  { index = %d, label = %s, need = %d, villaBase = { %s } },' % (rule['index'], lua_string(rule['label']), rule['need'], base))
     lines.append('}')
     (PLUGIN / 'backend/checklist_rules.lua').write_text('\n'.join(lines) + '\n', encoding='utf-8')
 
@@ -384,7 +400,7 @@ for slug in ORDER:
         'provisional': game.get('provisional'),
         'saveFolderHint': game.get('saveFolderHint'),
         'levels': [level[1] for level in game.get('levels', [])],
-        'achievements': [{key: a[key] for key in keep if a.get(key) not in (None, False)} for a in achievements],
+        'achievements': [{key: a[key] for key in keep if a.get(key) is not None and a.get(key) is not False} for a in achievements],
         'art': game.get('art'),
     })
 

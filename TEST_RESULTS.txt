@@ -1,4 +1,4 @@
-Steam Custom Achievements v0.35.7 verification - 2026-11-15
+Steam Custom Achievements v0.35.8 verification - 2026-12-25
 PASS a new save in %APPDATA%\Ubisoft\Assassin's Creed\Saved Games is found; nothing unlocked
 PASS objective M03_S20_Animus_Tutorial_Complete finished unlocks Welcome to the Animus
 PASS references to an objective and objectives still open do not count
@@ -69,6 +69,9 @@ PASS Brotherhood: the Saved Games folder is found on its own; saves are decompre
 PASS capture stays on after Steam restarts
 PASS the size limit stops capture and remembers it; turning capture off clears it
 PASS Thrillville capture finds AppData\Local\LucasArts\Thrillville 07\Save and logs park missions by name
+PASS a save the reader cannot decode is copied once and logged byte by byte; tracking keeps answering
+PASS while waiting for a save folder, capture looks for it every few seconds, not every poll
+PASS damaged Brotherhood saves are refused without an error or a huge allocation
 All capture tests passed.
 PASS CoD 4 profile found through the Steam library; finished missions unlock, nothing else does
 PASS Veteran digits and intel counter (14 of 15 shows progress, 15 unlocks)
@@ -78,12 +81,16 @@ PASS World at War profile found under LOCALAPPDATA\Activision\CoDWaW
 PASS World at War 100% Regular run: story and Death Cards unlock, Hardened and Veteran do not
 PASS manual-only games never read files; unknown app IDs are rejected
 All Call of Duty detector tests passed.
+PASS the website's automatic counts match the built plugin for all 11 games
+PASS the README table matches the built plugin (totals and automatic counts)
+PASS build.py writes Lua strings that read back unchanged (accents, quotes, control characters)
 PASS newest hero save found under Saved Games; fail-quest copies are ignored; 49 of 50 gnomes shows progress
 PASS a 100% hero (values from a real save) unlocks all 8 statistic achievements and nothing else
 PASS a profile folder resolves to its newest hero save; other files are refused
 PASS a half-written save is not trusted; earned unlocks stay
 PASS XLiveEmu's Achievements.txt in the game folder (found through the Steam library list) unlocks The Guild Seal (69) and Hand in Hand (105)
 PASS IDs added later unlock too (75 For Albion!, 129 Adopt Or Die, Traitor's Keep 130 and 139); a file that is not a list of IDs is ignored and earned unlocks stay
+PASS whole-chunk saves are read; a save cut at a chunk boundary or a chunk that inflates past its size is refused
 All Fable III detector tests passed.
 PASS a new character (level 1, nothing finished) unlocks nothing
 PASS a quest counts when its completed flag (0x02) is set; Growing Up Fast counts once started
@@ -91,6 +98,7 @@ PASS DLC quests are matched by plugin name, whatever the load order (Broken Stee
 PASS Pip-Boy statistics unlock at their targets (300 kills, 50 locks/terminals/speech, 100 locations, 10/20 bobbleheads)
 PASS level achievements follow the karma the save holds (good >= 250, bad <= -250)
 PASS karma achievements need a level-up after the plugin has seen the character; changing karma alone unlocks nothing
+PASS each character keeps its own last level, so switching characters unlocks nothing; old memory carries over; 20 kept
 PASS Weaponsmith needs all 7 custom weapon counters (or the game's own done flag); 5 Behemoths killed
 PASS DLC quest script counters: 100 ingots (or the achievement flag), 25 recordings (-1 once awarded), 29 Point Lookout markers
 PASS files that are not Fallout 3 saves, or are cut short, are not read
@@ -109,11 +117,14 @@ PASS a cut-off profile is not trusted (earned unlocks stay); missing files are r
 PASS the Mass Effect 2 folder can be pasted in Settings; Player1.prf inside it is used
 PASS profile data that comes out longer than its declared size is refused
 All Mass Effect 2 detector tests passed.
+PASS neither ZIP packs captured saves, research saves, game files, backups or the private words file
+PASS a private word in a packed file stops both kinds of ZIP
 PASS Fable III: the gnome counter reaching 50 is listed first, the plugin rule agrees, copies are saved
 PASS CoD 4: config.cfg lines are paired by dvar; intel counting toward 15 is flagged
 PASS Thrillville: pasted folder, binary counter 19 -> 20 matches "1st in 20 races"; temp-folder fallback
 PASS narrowing: progress, no-progress and progress recordings leave only the race counter 20 -> 21 -> 22
 PASS no change gives an empty report; Cancel discards the snapshot
+PASS narrowing keeps a first "(none)" value; a decoder error falls back to comparing bytes
 All record mode tests passed.
 PASS Reset to locked holds back what the save earns; karma ones wait for the next level-up instead
 PASS a new save file of the same character (Autosave, Quicksave) keeps reset achievements locked
@@ -132,6 +143,8 @@ PASS a change to (or removal of) another file the detector reads is picked up
 PASS an error while searching for saves keeps the watched save and tracking goes on
 PASS folder scans parse a save again only after it changes
 PASS Steam library folders and app manifests are re-read only when the library list changes
+PASS a failed read or summary line leaves tracking running, and it recovers by itself
+PASS a failed detector memory still lets the save unlock achievements
 All watcher tests passed.
 PASS native-style card sits below Friends Who Play, matches gradient card edges, shows icon rows
 PASS close button is inside the dialog and works on its edge
@@ -142,10 +155,11 @@ PASS real timer restores removed UI and stylesheet without duplicate registratio
 PASS header stat matches the clock icon, skips a hidden PLAY TIME, goes into every header copy, appears without LAST PLAYED, and Copy status reports it
 PASS automatic backend state unlocks progress while another page is selected; card and popup are AC2-only
 PASS card and popup fit at 1200px, 480px and 320px widths
+PASS pictures named after an achievement win over list numbers, and keep a ".0" in the name
 PASS popup destruction/recreation, complete cleanup, no external requests or script exceptions
-Real Chromium window regression passed: 153.0.8010.12
-[Steam Custom Achievements 0.35.7] Attached to desktop Steam window
-[Steam Custom Achievements 0.35.7] Ready for 11 games; waiting for a visible Steam window if necessary
+Real Chromium window regression passed: 159.0.8154.112
+[Steam Custom Achievements 0.35.8] Attached to desktop Steam window
+[Steam Custom Achievements 0.35.8] Ready for 11 games; waiting for a visible Steam window if necessary
 PASS CoD 4 page shows its own 37 achievements, automatic unlocks, intel progress and raw campaign value
 PASS record mode: pick an achievement, Start, Done; the matching value and the saved copies are shown; a second pass narrows
 PASS a new automatic unlock shows a Steam-style popup with its picture; popups can be turned off
@@ -159,8 +173,36 @@ PASS a popup Steam silently drops is drawn by the plugin; one Steam queues is no
 PASS progress popups go to Steam's toast at each quarter, never for spoilers
 PASS AC2 keeps its v0.1 progress; other games' pages show no card; diagnostics list every game
 All multi-game regression groups passed.
-[Steam Custom Achievements 0.35.7] Ready for 11 games; waiting for a visible Steam window if necessary
-[Steam Custom Achievements 0.35.7] Attached to desktop Steam window
+[Steam Custom Achievements 0.35.8] Attached to desktop Steam window
+[Steam Custom Achievements 0.35.8] Ready for 11 games; waiting for a visible Steam window if necessary
+PASS in a game with nothing saved yet, the first unlock after the save was read pops up
+[Steam Custom Achievements 0.35.8] Attached to desktop Steam window
+[Steam Custom Achievements 0.35.8] Ready for 11 games; waiting for a visible Steam window if necessary
+[Steam Custom Achievements 0.35.8] Attached to desktop Steam window
+[Steam Custom Achievements 0.35.8] Ready for 11 games; waiting for a visible Steam window if necessary
+PASS a save that is still being written sets no starting point; unlocks found on the first reading stay quiet
+[Steam Custom Achievements 0.35.8] Attached to desktop Steam window
+[Steam Custom Achievements 0.35.8] Ready for 11 games; waiting for a visible Steam window if necessary
+PASS a saved list that cannot be read is not written over
+[Steam Custom Achievements 0.35.8] Attached to desktop Steam window
+[Steam Custom Achievements 0.35.8] Ready for 11 games; waiting for a visible Steam window if necessary
+[Steam Custom Achievements 0.35.8] Attached to desktop Steam window
+[Steam Custom Achievements 0.35.8] Ready for 11 games; waiting for a visible Steam window if necessary
+PASS the share build ignores a "popups off" left by a full build; the full build keeps its switch
+[Steam Custom Achievements 0.35.8] Attached to desktop Steam window
+[Steam Custom Achievements 0.35.8] Ready for 11 games; waiting for a visible Steam window if necessary
+[Steam Custom Achievements 0.35.8] Attached to desktop Steam window
+[Steam Custom Achievements 0.35.8] Ready for 11 games; waiting for a visible Steam window if necessary
+PASS the share build turns off capture left on by a full build; the full build leaves it on
+[Steam Custom Achievements 0.35.8] Attached to desktop Steam window
+[Steam Custom Achievements 0.35.8] Ready for 11 games; waiting for a visible Steam window if necessary
+PASS the share build also turns capture off from a later check when the backend was not ready at start
+[Steam Custom Achievements 0.35.8] Attached to desktop Steam window
+[Steam Custom Achievements 0.35.8] Ready for 11 games; waiting for a visible Steam window if necessary
+PASS restoring an older backup keeps what the save already earns, without popups
+All popup tests passed.
+[Steam Custom Achievements 0.35.8] Ready for 11 games; waiting for a visible Steam window if necessary
+[Steam Custom Achievements 0.35.8] Attached to desktop Steam window
 PASS automatic unlocks that arrive before storage is readable are merged with the saved list, not put over it
 All storage tests passed.
 PASS mounts in the visible Steam window, excluding hidden host and Settings

@@ -42,7 +42,6 @@ Automatic unlocks for games with their own save formats (like Assassin's Creed I
 ### Other ideas
 
 - More games: requests welcome. The best fits are PC games whose Steam version has no achievements but which had them on Xbox 360, PS3 or Games for Windows Live.
-- Listing the plugin in Millennium's plugin browser, if the project's rules allow it.
 - Testing on Linux and Steam Deck.
 - Progress per Steam account instead of per PC, for shared PCs.
 - Translations of the plugin's own text.

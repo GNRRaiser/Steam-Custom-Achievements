@@ -199,4 +199,20 @@ with tempfile.TemporaryDirectory() as temporary:
     assert digest(fable) != originals and digest(thrill)
     print('PASS no change gives an empty report; Cancel discards the snapshot')
 
+    # A value that first appears in a save (a mission reached for the first time) starts as
+    # "(none)" and keeps its place in the narrowing list; a decoder that fails on a damaged save
+    # falls back to the byte-by-byte comparison instead of stopping record mode.
+    recorder = lua.eval("require('recorder')")
+    state = lua.table_from({'passes': 0, 'progressPasses': 0, 'excluded': lua.table_from({})})
+    first = lua.eval("{ { name = 'slot.sav', change = 'changed', findings = { { where = 'mission A' , new = 0 } } } }")
+    recorder.narrow(state, first, False)
+    second = lua.eval("{ { name = 'slot.sav', change = 'changed', findings = { { where = 'mission A', old = 0, new = 1 } } } }")
+    result = from_lua(recorder.narrow(state, second, False))
+    assert result['candidates'] == [{'file': 'slot.sav', 'where': 'mission A', 'values': ['(none)', 0, 1]}], result
+    broken = lua.eval("{ { label = 'broken', accepts = function() return true end, values = function() error('damaged block') end, name = tostring } }")
+    files, _ = recorder.compare(lua.eval("{ files = { ['a.sav'] = '\\0\\1\\2\\3' } }"), lua.eval("{ files = { ['a.sav'] = '\\0\\1\\9\\3' } }"), lua.table_from({}), broken)
+    files = from_lua(files)
+    assert files[0]['kind'] == 'binary' and files[0]['findings'], files
+    print('PASS narrowing keeps a first "(none)" value; a decoder error falls back to comparing bytes')
+
 print('All record mode tests passed.')

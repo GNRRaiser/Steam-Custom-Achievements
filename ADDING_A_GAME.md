@@ -64,9 +64,15 @@ Write `backend/detector_<name>.lua` with the same functions as `detector_cod.lua
 to `$RelativeFiles` in `tools/Install-Plugin.ps1` and the file list in `source/package.py`.
 Detectors must only read files, and an unknown or damaged layout must never unlock anything.
 The watcher already waits for two identical snapshots before awarding.
-An optional `remember(parsed)` returns a small table the watcher keeps between Steam sessions and
-passes back as `evaluate(parsed, game, memory)`; Fallout 3 uses it so the karma achievements need a
-level-up, as in the game.
+Optional functions:
+
+- `remember(parsed, memory)` returns a small table the watcher keeps between Steam sessions and
+  passes back as `evaluate(parsed, game, memory)` (and to the next `remember`). Fallout 3 uses it,
+  per character, so the karma achievements need a level-up, as in the game.
+- `read(ctx, path)` reads more than the one save file (Brotherhood adds `OPTIONS`). A detector with
+  `read` also needs `watch(ctx, path)` listing those extra files, or every check reads the save in full.
+- `holdId(parsed)` says which playthrough a save belongs to for "Reset to locked", when that is not
+  the save file itself (Fallout 3 writes a new file for every save, so it returns the character).
 
 Real saves are the only reliable way to map a format. For AC2 that meant comparing saves
 from before and after each milestone. Fable III (`detector_fable3.lua`) shows the other route:

@@ -43,7 +43,7 @@ Every achievement comes with a picture. To change one, click its picture in the 
 
 ## Backups
 
-**Backup** shows your progress for that game as text you can copy and keep. **Restore** takes that text back and replaces your current progress. **Copy status** copies a report that helps when asking for help with a problem.
+**Backup** shows your progress for that game as text you can copy and keep. **Restore** takes that text back and replaces your current progress. Achievements your save already earns stay unlocked, with no new popup. **Copy status** copies a report that helps when asking for help with a problem.
 
 Progress is stored on your PC, per game. It isn't tied to a Steam account or a save slot.
 

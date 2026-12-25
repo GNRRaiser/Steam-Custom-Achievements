@@ -372,13 +372,29 @@ end
 
 -- The game awards a karma achievement when the player levels up, for the karma held at that
 -- moment, so changing karma later does not unlock another one until the next level-up. With
--- what the plugin last saw of this character (main.lua keeps it between Steam sessions), the
+-- what the plugin last saw of each character (main.lua keeps it between Steam sessions), the
 -- level achievements count only when the level went up. A character it has not seen yet (a
--- first read, another character) is judged by the karma the save holds now.
+-- first read, a new character) is judged by the karma the save holds now.
+local MAX_CHARACTERS = 20
+
+-- The level the plugin last saw for this character, or nil.
+local function seen_level(memory, player)
+    if type(memory) ~= 'table' then return nil end
+    if type(memory.characters) == 'table' then
+        for _, c in ipairs(memory.characters) do
+            if type(c) == 'table' and c.name == player and type(c.level) == 'number' then return c.level end
+        end
+        return nil
+    end
+    -- Kept by v0.35.7 and earlier: one character only.
+    if memory.player == player and type(memory.level) == 'number' then return memory.level end
+    return nil
+end
+
 local function levelled_up(parsed, memory)
-    if type(memory) ~= 'table' or type(memory.level) ~= 'number' then return true end
-    if memory.player ~= parsed.player then return true end
-    return (parsed.level or 0) > memory.level
+    local level = seen_level(memory, parsed.player or '')
+    if not level then return true end
+    return (parsed.level or 0) > level
 end
 
 function D.evaluate(parsed, game, memory)
@@ -390,8 +406,24 @@ function D.evaluate(parsed, game, memory)
     return list
 end
 
-function D.remember(parsed)
-    return { level = parsed.level, player = parsed.player }
+-- Every character's last seen level, most recent first, so switching between characters
+-- does not count as levelling up. player and level (the character just seen) stay readable by
+-- older versions of the plugin.
+function D.remember(parsed, memory)
+    local player = parsed.player or ''
+    local characters = { { name = player, level = parsed.level } }
+    local old = type(memory) == 'table' and memory or {}
+    if type(old.characters) == 'table' then
+        for _, c in ipairs(old.characters) do
+            if #characters >= MAX_CHARACTERS then break end
+            if type(c) == 'table' and type(c.name) == 'string' and type(c.level) == 'number' and c.name ~= player then
+                characters[#characters + 1] = { name = c.name, level = c.level }
+            end
+        end
+    elseif type(old.player) == 'string' and type(old.level) == 'number' and old.player ~= player then
+        characters[2] = { name = old.player, level = old.level }
+    end
+    return { level = parsed.level, player = player, characters = characters }
 end
 
 -- Fallout 3 writes a new file for every save (Save 12, Autosave, Quicksave), so "Reset to

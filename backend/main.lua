@@ -194,7 +194,11 @@ end
 
 -- A detector may read more than the save itself (Brotherhood adds the OPTIONS file).
 local function read_progress(w, path)
-    if w.detector.read then return w.detector.read(w.ctx, path) end
+    if w.detector.read then
+        -- A read that fails counts as a save that cannot be read right now.
+        local ok, bytes = pcall(w.detector.read, w.ctx, path)
+        return ok and bytes or nil
+    end
     return read_small(path, w.detector.maxBytes)
 end
 
@@ -262,9 +266,10 @@ local function apply(w, parsed)
     end
     if changed then millennium.config.set(game.progressKey, w.automatic) end
     if detector.remember then
-        local memory = detector.remember(parsed, w.memory)
+        -- A memory that cannot be worked out is skipped: the unlocks above still count.
+        local okMemory, memory = pcall(detector.remember, parsed, w.memory)
         -- Written only when it changed (Fallout 3: a new level or character).
-        if type(memory) == 'table' and (type(w.memory) ~= 'table' or json.encode(memory) ~= json.encode(w.memory)) then
+        if okMemory and type(memory) == 'table' and (type(w.memory) ~= 'table' or json.encode(memory) ~= json.encode(w.memory)) then
             w.memory = memory
             millennium.config.set(memory_key(game), memory)
         end
@@ -277,7 +282,13 @@ end
 
 local function describe(w)
     local state = w.state
-    state.status, state.message, state.details = w.detector.describe(w.lastParsed, state.saveFileName, w.game)
+    local ok, status, message, details = pcall(w.detector.describe, w.lastParsed, state.saveFileName, w.game)
+    if ok and type(status) == 'string' then
+        state.status, state.message, state.details = status, message, details
+    else
+        -- The save was read and judged; only its summary line failed.
+        state.status, state.message, state.details = 'watching', 'Watching ' .. tostring(state.saveFileName or 'the save') .. '.', nil
+    end
 end
 
 local function poll(w)
@@ -447,9 +458,15 @@ local function known_folder(w)
     return nil
 end
 
-local function default_folder(w)
+-- force: a button was pressed, so look now. Capture's background tick waits for the usual
+-- interval instead of searching the save folders on every poll.
+local function default_folder(w, force)
     if not w.detector then return known_folder(w) end
-    if not w.selectedPath then w.lastLocate = -LOCATE_INTERVAL; w.selectedPath = select_path(w) end
+    if not w.selectedPath then
+        if force then w.lastLocate = -LOCATE_INTERVAL end
+        local ok, found = pcall(select_path, w)
+        if ok and found then w.selectedPath = found end
+    end
     return w.selectedPath and fs.parent_path(w.selectedPath) or nil
 end
 
@@ -460,7 +477,7 @@ function StartRecording(payload)
     if not index or index < 0 or index ~= math.floor(index) then error('Pick an achievement first') end
     local folder = type(req.folder) == 'string' and req.folder:match('^%s*"?(.-)"?%s*$') or ''
     if #folder > 2048 then error('Folder path is too long') end
-    if folder == '' then folder = default_folder(w) end
+    if folder == '' then folder = default_folder(w, true) end
     if not folder then error('Paste the folder where ' .. w.game.title .. ' keeps its saves') end
     if not fs.is_directory(folder) then error('Folder not found. Paste the full save folder path.') end
     local before = recorder.snapshot(w.ctx, folder)
@@ -488,7 +505,7 @@ local function rule_verdict(w, index)
     local supported = false
     for _, i in ipairs(w.state.supportedIndices) do if i == index then supported = true end end
     if not supported then return 'none (this achievement is marked by hand)' end
-    local path = w.selectedPath or default_folder(w) and w.selectedPath
+    local path = w.selectedPath or default_folder(w, true) and w.selectedPath
     local bytes = path and read_progress(w, path)
     local parsed = bytes and w.detector.parse(bytes, w.game)
     if not parsed then return 'could not read ' .. (path and fs.filename(path) or 'the save') .. ' to check it' end
@@ -512,10 +529,12 @@ function FinishRecording(payload)
     local files, matches = recorder.compare(rec.before, after, targets, decoders)
     local narrowing = recorder.narrow(w.narrowing, files, noProgress)
     recorder.trim(files)
+    local okRule, rule = pcall(rule_verdict, w, rec.index)
+    if not okRule then rule = 'could not be checked' end
     local report = { schemaVersion = 1, appId = w.game.appId, game = w.game.title, index = rec.index,
         achievement = rec.name, detail = rec.detail, targets = targets, started = rec.started,
         finished = os.date('%Y-%m-%d %H:%M:%S'), folderName = fs.filename(rec.folder),
-        filesWatched = after.count, files = files, matches = matches, rule = rule_verdict(w, rec.index),
+        filesWatched = after.count, files = files, matches = matches, rule = rule,
         noProgress = noProgress or nil, narrowing = narrowing }
     local stem = (w.game.title .. ' ' .. os.date('%Y-%m-%d %H%M%S') .. ' ' .. rec.name)
         :gsub('[\\/:*?"<>|%c]', ''):sub(1, 90)
@@ -541,7 +560,7 @@ local function capture_key(w) return 'capture_' .. w.game.appId .. '_v1' end
 
 -- An empty choice follows the tracked save's folder, found on the first tick if not now.
 local function start_capture(w, chosen, resolve)
-    local folder = chosen ~= '' and chosen or (resolve and default_folder(w)) or nil
+    local folder = chosen ~= '' and chosen or (resolve and default_folder(w, true)) or nil
     w.capture = capture.new(folder or '')
     w.capture.chosen = chosen
     w.captureOut, w.capturePrefix = capture_output(w)
@@ -551,8 +570,12 @@ end
 
 local function capture_tick(w)
     local cap = w.capture
-    if not cap then return end
+    if not cap or not cap.enabled then return end
     if cap.folder == '' then
+        -- Looked for every few seconds, like the copying itself.
+        local now = os.time()
+        if cap.lastLook and now - cap.lastLook < capture.INTERVAL then return end
+        cap.lastLook = now
         local folder = default_folder(w)
         if not folder then cap.problem = 'Waiting for the save folder'; return end
         cap.folder = folder
@@ -567,8 +590,12 @@ end
 function GetTrackerState(payload)
     local w = watcher_for(request(payload).appId)
     if w.capture then
-        capture_tick(w)
-        if w.capture.enabled == false then
+        -- Capture is a side job: a problem there is shown in its panel and never stops tracking.
+        local ok, err = pcall(capture_tick, w)
+        if not ok then w.capture.problem = 'Capture error: ' .. clean_text(tostring(err), 200) end
+        -- Capture stopped itself (the 1 GB limit): saved once, not on every poll.
+        if w.capture.enabled == false and not w.capture.offSaved then
+            w.capture.offSaved = true
             millennium.config.set(capture_key(w), { enabled = false })
         end
     end
@@ -583,7 +610,11 @@ function ResetProgress(payload)
     local w = watcher_for(request(payload).appId)
     if not w.detector then return json.encode(w.state) end
     local held = {}
-    local path = w.selectedPath or select_path(w)
+    local path = w.selectedPath
+    if not path then
+        local ok, found = pcall(select_path, w)
+        path = ok and found or nil
+    end
     local bytes = path and read_progress(w, path)
     local parsed = bytes and w.detector.parse(bytes, w.game)
     if parsed then

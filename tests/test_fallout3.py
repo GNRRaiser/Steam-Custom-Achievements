@@ -5,7 +5,7 @@ change forms (type 9 quests, the player reference 0x14) and the form ID array.""
 import json
 from pathlib import Path
 from lupa.luajit21 import LuaRuntime
-from fo3_fixture import PLUGINS, save
+from fo3_fixture import save
 
 ROOT = Path(__file__).resolve().parent.parent
 GAME = json.loads((ROOT / 'source/games/fallout3/game.json').read_text())
@@ -59,13 +59,31 @@ def remember(data):
     return dict(D[b'remember'](D[b'parse'](D[b'summarize'](data))).items())
 
 seen = remember(save(level=10, karma=1000.0))
-assert seen == {b'level': 10, b'player': b'Lone Wanderer'}, seen
+assert seen[b'level'] == 10 and seen[b'player'] == b'Lone Wanderer', seen
 seen = {b'level': 10, b'player': b'Lone Wanderer'}
 assert earned_after(save(level=10, karma=-1000.0), seen) == set()
 assert earned_after(save(level=11, karma=-1000.0), seen) == {'Reaver'}
 assert earned_after(save(level=9, karma=0.0), seen) == set()
 assert earned_after(save(level=10, karma=0.0), {b'level': 30, b'player': b'Someone Else'}) == {'Mercenary'}
 print('PASS karma achievements need a level-up after the plugin has seen the character; changing karma alone unlocks nothing')
+
+# Two characters: playing the other one and coming back is not a level-up for the first.
+remember_with = lua.eval(b'''function(D, data, memory)
+    return D.remember(D.parse(D.summarize(data)), memory) end''')
+first = remember_with(D, save(level=10, karma=1000.0), None)
+both = remember_with(D, save(level=5, karma=0.0, name='Second Wanderer'), first)
+assert earned_after(save(level=10, karma=-1000.0), dict(both.items())) == set()
+assert earned_after(save(level=11, karma=-1000.0), dict(both.items())) == {'Reaver'}
+assert earned_after(save(level=5, karma=-1000.0, name='Second Wanderer'), dict(both.items())) == set()
+# Memory kept by v0.35.7 (one character) still counts, and is carried into the new list.
+old = lua.table_from({b'level': 10, b'player': b'Lone Wanderer'})
+carried = remember_with(D, save(level=5, karma=0.0, name='Second Wanderer'), old)
+assert earned_after(save(level=10, karma=-1000.0), dict(carried.items())) == set()
+many = first
+for n in range(30):
+    many = remember_with(D, save(level=3, karma=0.0, name=f'Alt {n}'), many)
+assert len(many[b'characters']) == 20
+print('PASS each character keeps its own last level, so switching characters unlocks nothing; old memory carries over; 20 kept')
 
 for broken in (b'not a save', save(cut=True), save()[:1000]):
     parsed = D[b'parse'](D[b'summarize'](broken))

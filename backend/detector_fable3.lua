@@ -20,15 +20,18 @@ local function be32(data, pos)
     return ((a * 256 + b) * 256 + c) * 256 + d
 end
 
+-- The zlib stream and the uncompressed size the chunks declare, or nil.
 local function unpack_chunks(bytes)
-    local parts, pos = {}, 1
+    local parts, pos, total = {}, 1, 0
     while pos + 7 <= #bytes do
         local compressed, size = be32(bytes, pos), be32(bytes, pos + 4)
         if compressed == 0 or pos + 7 + compressed > #bytes or size > 65536 then break end
         parts[#parts + 1] = bytes:sub(pos + 8, pos + 7 + compressed)
-        pos = pos + 8 + compressed
-        if size < 65536 then return table.concat(parts) end
+        pos, total = pos + 8 + compressed, total + size
+        if size < 65536 then return table.concat(parts), total end
     end
+    -- Every chunk a full 64 KiB: the stream ends right before the 8-byte trailer.
+    if #parts > 0 and #bytes - pos + 1 == 8 then return table.concat(parts), total end
     return nil
 end
 
@@ -120,9 +123,11 @@ function D.parse(bytes)
         bytes, record = bytes:sub(13, 12 + n), bytes:sub(13 + n)
     end
     if type(bytes) ~= 'string' or #bytes < 16 then return nil, 'Save is incomplete' end
-    local stream = unpack_chunks(bytes)
+    local stream, total = unpack_chunks(bytes)
     if not stream then return nil, 'Unrecognized Fable III save layout' end
-    local data, problem = inflate.zlib(stream)
+    -- No more than the chunks declare (with a chunk to spare), so a damaged save cannot unpack
+    -- into a huge table.
+    local data, problem = inflate.zlib(stream, math.min(total + 65536, 67108864))
     if not data or problem then return nil, 'Fable III save could not be decompressed' end
     if not data:find('HeroSaveData', 1, true) then return nil, 'Pick a *_herosave.bin file' end
     local stats, count = read_stats(data)

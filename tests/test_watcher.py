@@ -5,7 +5,7 @@ Checks: a save that has stopped changing is not read again every poll (only its 
 time are looked at, plus a full read once a minute); any change to the save or to a file the
 detector also reads is still picked up; folder scans parse only saves that changed; Steam's
 library list is read again only when it changes; a file system error while searching for saves
-does not stop tracking.
+does not stop tracking; neither does an error while reading a save or writing its summary line.
 """
 import json
 import os
@@ -20,17 +20,18 @@ GAME = {'appId': 4242, 'title': 'Test Game', 'detector': 'me2', 'progressKey': '
 FAKE_DETECTOR = r'''
 local D = { maxBytes = 1048576 }
 counts = { reads = 0, parses = 0, scans = 0, summaries = 0, locateErrors = 0 }
-SAVE, EXTRA, FOLDER, FAIL_LOCATE = nil, nil, nil, false
+SAVE, EXTRA, FOLDER, FAIL_LOCATE, FAIL_READ, FAIL_DESCRIBE, FAIL_REMEMBER = nil, nil, nil, false, false, false, false
 function D.watch(ctx, path) return EXTRA and { EXTRA } or {} end
 function D.read(ctx, path)
     counts.reads = counts.reads + 1
+    if FAIL_READ then error('sharing violation') end
     local bytes = ctx.read_small(path, D.maxBytes)
     if bytes and EXTRA then bytes = bytes .. '|' .. (ctx.read_small(EXTRA, 4096) or '') end
     return bytes
 end
 function D.parse(bytes)
     counts.parses = counts.parses + 1
-    return { size = #bytes, earned = bytes:find('WIN', 1, true) ~= nil }
+    return { size = #bytes, earned = bytes:find('WIN', 1, true) ~= nil, second = bytes:find('TWO', 1, true) ~= nil }
 end
 function D.locate(ctx)
     if FAIL_LOCATE then counts.locateErrors = counts.locateErrors + 1; error('disk went away') end
@@ -47,9 +48,20 @@ function D.locate(ctx)
     return SAVE, {}
 end
 function D.resolve(ctx, path) return path end
-function D.evaluate(parsed) return parsed.earned and { 1 } or {} end
+function D.evaluate(parsed)
+    local list = parsed.earned and { 1 } or {}
+    if parsed.second then list[#list + 1] = 0 end
+    return list
+end
+function D.remember(parsed, memory)
+    if FAIL_REMEMBER then error('bad memory') end
+    return { size = parsed.size }
+end
 function D.counts() return {} end
-function D.describe(parsed, name) return 'watching', 'Watching ' .. name, parsed.size .. ' bytes' end
+function D.describe(parsed, name)
+    if FAIL_DESCRIBE then error('attempt to index a nil value') end
+    return 'watching', 'Watching ' .. name, parsed.size .. ' bytes'
+end
 return D
 '''
 
@@ -214,5 +226,30 @@ with tempfile.TemporaryDirectory() as temporary:
     for _ in range(4): tick(5)
     assert opened.count('appmanifest_4242.acf') == 2, opened.count('appmanifest_4242.acf')
     print('PASS Steam library folders and app manifests are re-read only when the library list changes')
+
+    # 7. A detector whose read fails (a sharing violation) or whose summary line fails does not
+    # stop tracking: the read counts as "cannot read it now", the summary falls back to a plain one.
+    lua.globals().FAIL_READ = True
+    bump(save, b'A' * 4000 + b'WIN' + b'D' * 997)
+    state = tick()
+    assert state['status'] == 'save-unavailable' and '1' in state['progress'], state
+    lua.globals().FAIL_READ = False
+    lua.globals().FAIL_DESCRIBE = True
+    tick(); state = tick()
+    assert state['status'] == 'watching' and state['message'] == 'Watching slot1.sav.' and state['saveFound'], state
+    lua.globals().FAIL_DESCRIBE = False
+    bump(save, b'E' * 5000)
+    tick(); state = tick()
+    assert state['status'] == 'watching' and state['message'] == 'Watching slot1.sav' and state['saveBytes'] >= 5000, state
+    print('PASS a failed read or summary line leaves tracking running, and it recovers by itself')
+
+    # 8. A detector memory that cannot be worked out does not throw the save away: what it
+    # earns still unlocks and the save reads as watched.
+    lua.globals().FAIL_REMEMBER = True
+    bump(save, b'TWO' + b'F' * 5000)
+    tick(); state = tick()
+    assert state['status'] == 'watching' and '0' in state['progress'], state
+    lua.globals().FAIL_REMEMBER = False
+    print('PASS a failed detector memory still lets the save unlock achievements')
 
 print('All watcher tests passed.')

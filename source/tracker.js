@@ -785,13 +785,18 @@ html.sca-page-open body>*:not(#${DIALOG_ID}){visibility:hidden}
     body.append(auto,...(SHARE_BUILD?[]:[buildPopupPanel(),buildCapturePanel(),buildRecordPanel()]),pictures,data,el("div","sca-version",`v${BUILD_VERSION} · ${game.platform} achievement list · Local only · Not connected to your Steam account's achievements`));
     updateCapturePanel();
   }
-  function slug(text){return String(text).normalize("NFD").replace(/[\u0300-\u036f]/g,"").toLowerCase().replace(/\.[a-z0-9]+$/,"").replace(/[^a-z0-9]+/g,"");}
+  function slug(text){return String(text).normalize("NFD").replace(/[\u0300-\u036f]/g,"").toLowerCase().replace(/[^a-z0-9]+/g,"");}
+  // A picture named after an achievement wins over a list number at the start of the name, so
+  // "40 Knives!.png" is that achievement, not number 40. Only the file's own extension is dropped
+  // ("Welcome to the Animus 2.0.png" keeps its "2.0").
   function indexForFile(name) {
-    const number=/^0*(\d{1,3})(?!\d)/.exec(name);
+    const base=String(name).replace(/\.[A-Za-z0-9]+$/,"");
+    const key=slug(base);
+    const found=key?game.achievements.findIndex(a=>slug(a.name)===key):-1;
+    if(found>=0)return found;
+    const number=/^0*(\d{1,3})(?!\d)/.exec(base);
     if(number){const index=Number(number[1])-1;if(game.achievements[index])return index;}
-    const key=slug(name);
-    const found=game.achievements.findIndex(a=>slug(a.name)===key);
-    return found>=0?found:null;
+    return null;
   }
   function shrinkImage(file) {
     return new Promise((resolve,reject)=>{

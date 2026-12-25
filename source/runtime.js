@@ -29,7 +29,7 @@
       rarityKey: `sca:rarity:${game.appId}:v1`,
       revealKey: `sca:reveal:${game.appId}:v1`,
       milestoneKey: `sca:milestones:${game.appId}:v1`,
-      progress: {}, customIcons: {}, customRarity: {}, revealSpoilers: false, milestones: null, iconsLoaded: false, storageFound: false, dirty: false,
+      progress: {}, customIcons: {}, customRarity: {}, revealSpoilers: false, milestones: null, iconsLoaded: false, storageFound: false, storageEmpty: false, dirty: false, captureStopAsked: false,
       auto: game.automatic
         ? {status:"connecting",message:"Connecting automatic tracking",progress:{},supportedIndices:[]}
         : {status:"manual",message:"Manual tracking: mark each achievement when you earn it.",progress:{},supportedIndices:[]},
@@ -115,6 +115,8 @@
     } finally { if(timeout!==undefined)hostWindow.clearTimeout(timeout); }
   }
 
+  // Detector states that mean the save was read and judged.
+  const SAVE_READ = new Set(["watching", "no-mission-progress", "unassigned-slot"]);
   function acceptAutomaticState(game, next) {
     if (next?.schemaVersion !== 1 || next.appId !== game.appId || typeof next.progress !== "object") throw new Error("Invalid detector state");
     const before = JSON.stringify(game.auto);
@@ -129,9 +131,15 @@
     // Saved progress must be loaded first, or every old unlock would pop up again.
     const announce = game.storageFound;
     if (fresh.length) writeProgress(game);
+    // A game with no saved list yet (nothing unlocked or marked so far): once its save has been
+    // read, that is the starting point, so the next unlock pops up. The first reading never does,
+    // because what it finds was earned before. Only when storage was read and holds no list for
+    // this game: a list that could not be read is never written over.
+    else if (!game.storageFound && game.storageEmpty && next.saveFound && SAVE_READ.has(next.status)) writeProgress(game);
     if (announce && fresh.length) announceUnlocks(game, fresh);
     checkMilestones(game);
     game.captureOn = !!next.capture?.enabled;
+    if (game.captureOn && SHARE_BUILD) stopSharedCapture(game);
     // Never replace a focused filter or a half-written restore/save-path field.
     if (before!==JSON.stringify(next)) {
       for (const view of views.values()) if (view.game()===game) view.updateAutomatic?.();
@@ -209,6 +217,8 @@
   const toastQueue = [];
   let toastBusy = false, audioContext = null, steamSoundWorks = true;
   function popupsEnabled() {
+    // The share build has no popup switch, so a setting left by a full build cannot turn them off.
+    if (SHARE_BUILD) return true;
     for (const store of storageCandidates) {
       try { const value = store.getItem(POPUP_KEY); if (value !== null) return value !== "off"; } catch (_) { /* try the next store */ }
     }
@@ -470,9 +480,20 @@
       const reply = await callDetector("GetCaptureList", {});
       for (const appId of Array.isArray(reply?.captures) ? reply.captures : []) {
         const game = GAME_BY_APP.get(appId);
-        if (game) game.captureOn = true;
+        if (!game) continue;
+        if (SHARE_BUILD) stopSharedCapture(game);
+        else game.captureOn = true;
       }
     } catch (_) { /* older backend or not ready: capture stays off until turned on */ }
+  }
+
+  // The share build has no capture panel: capture left on by a full build is turned off instead of
+  // copying saves in the background with no way to stop it. Asked once; again only if that failed.
+  function stopSharedCapture(game) {
+    game.captureOn = false;
+    if (game.captureStopAsked) return;
+    game.captureStopAsked = true;
+    setCapture(game, false, "").catch(error => { game.captureStopAsked = false; report("capture-off-failed", error); });
   }
 
   async function setCapture(game, enabled, folder) {
@@ -553,12 +574,15 @@
 
   function loadProgress(game) {
     if (game.storageFound || game.dirty) return;
+    // True only when every store was read and none holds a list for this game.
+    let empty = storageCandidates.size > 0;
     for (const store of storageCandidates) {
       try {
         const raw = store.getItem(game.storageKey);
         selectedStorage ||= store;
         storageAvailable = true;
         if (raw === null) continue;
+        empty = false;
         const clean = cleanProgress(game, JSON.parse(raw));
         if (clean === null) {
           report("invalid-saved-progress", new TypeError("Expected progress object"));
@@ -574,9 +598,11 @@
         redrawViews();
         return;
       } catch (error) {
+        empty = false;
         report("progress-read-failed", error);
       }
     }
+    game.storageEmpty = empty;
   }
 
   function configureStorage(targetWindow) {
